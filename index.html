@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phishing Avcısı</title>
+<meta name="description" content="Şüpheli bir linkin gerçekte nereye gittiğini ve hangi hileleri kullandığını gösterir. Her şey tarayıcında çalışır.">
+<style>
+:root{
+  --bg:#e9eef1; --paper:#f8fafb; --ink:#14212b; --muted:#5b6b77; --line:#cdd6dc;
+  --real:#0b6e69; --real-bg:#d5ece9;
+  --red:#b4232a; --red-bg:#f6dcdc;
+  --amber:#9a6412; --amber-bg:#f5e8cf;
+  --green:#1f6f3d; --green-bg:#dcefe2;
+  --mono:"Cascadia Mono","Cascadia Code",Consolas,"SFMono-Regular",Menlo,monospace;
+  --sans:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html{background:var(--bg)}
+body{margin:0;color:var(--ink);font:16px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+.wrap{max-width:860px;margin:0 auto;padding:40px 20px 64px}
+header h1{font-size:34px;line-height:1.15;margin:0 0 6px;letter-spacing:-.01em;font-weight:700}
+header h1 .lens{display:inline-block;width:.8em;height:.8em;border:4px solid var(--ink);border-radius:50%;position:relative;margin-right:.25em;vertical-align:-.04em}
+header h1 .lens::after{content:"";position:absolute;width:4px;height:.42em;background:var(--ink);right:-.2em;bottom:-.34em;transform:rotate(-45deg);border-radius:2px}
+header p{margin:0;color:var(--muted);max-width:62ch}
+.input{margin-top:26px;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:14px}
+.input label{display:block;font-weight:600;margin-bottom:8px}
+textarea{width:100%;min-height:96px;resize:vertical;border:1px solid var(--line);border-radius:8px;padding:12px;font:15px/1.5 var(--mono);color:var(--ink);background:#fff}
+textarea:focus-visible,button:focus-visible,.chip:focus-visible{outline:3px solid #2b6cb0;outline-offset:2px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}
+button{font:600 15px var(--sans);border-radius:8px;border:1px solid var(--ink);background:var(--ink);color:#fff;padding:9px 18px;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+.examples{margin-top:12px;font-size:14px;color:var(--muted)}
+.chip{display:inline-block;margin:4px 6px 0 0;padding:3px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--ink);font:13px var(--sans);cursor:pointer}
+.chip:hover{border-color:var(--ink)}
+.privacy{font-size:13px;color:var(--muted);margin-left:auto}
+
+#results{margin-top:28px;display:grid;gap:22px}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.verdict{padding:14px 18px;display:flex;gap:14px;align-items:center;border-bottom:1px solid var(--line)}
+.verdict .badge{flex:none;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:22px;color:#fff}
+.verdict h2{margin:0;font-size:20px;line-height:1.25}
+.verdict p{margin:2px 0 0;font-size:14px}
+.v-red{background:var(--red-bg)} .v-red .badge{background:var(--red)} .v-red h2{color:var(--red)}
+.v-amber{background:var(--amber-bg)} .v-amber .badge{background:var(--amber)} .v-amber h2{color:var(--amber)}
+.v-green{background:var(--green-bg)} .v-green .badge{background:var(--green)} .v-green h2{color:var(--green)}
+.body{padding:16px 18px 18px}
+.origin{font-size:13px;color:var(--muted);margin:0 0 6px}
+.dest{margin:0 0 14px;font-size:15px}
+.dest b{font:700 22px/1.3 var(--mono);display:block;word-break:break-all;margin-top:2px}
+.dest b.bad{color:var(--red)} .dest b.ok{color:var(--real)}
+
+/* URL dissection: the signature element */
+.dissect{font:17px/1 var(--mono);display:flex;flex-wrap:wrap;align-items:flex-start;row-gap:10px;padding:14px 12px 4px;background:#fff;border:1px solid var(--line);border-radius:8px;overflow-x:auto}
+.seg{display:flex;flex-direction:column;align-items:flex-start;max-width:100%}
+.seg .t{padding:5px 1px 7px;border-bottom:3px solid transparent;white-space:pre-wrap;word-break:break-all}
+.seg .l{font:12px/1.3 var(--sans);color:var(--muted);padding:4px 6px 6px 1px;max-width:22ch}
+.seg.scheme .t{color:var(--muted)}
+.seg.user .t{color:var(--red);text-decoration:line-through;text-decoration-thickness:2px;border-color:var(--red)}
+.seg.user .l{color:var(--red)}
+.seg.sub .t{color:var(--muted);border-color:var(--line)}
+.seg.reg .t{font-weight:700;background:var(--real-bg);color:var(--real);border-color:var(--real);padding-left:4px;padding-right:4px;border-radius:4px 4px 0 0}
+.seg.reg .l{color:var(--real);font-weight:600}
+.seg.reg.bad .t{background:var(--red-bg);color:var(--red);border-color:var(--red)}
+.seg.reg.bad .l{color:var(--red)}
+.seg.rest .t{color:var(--muted)}
+.seg .t .sus{background:var(--red);color:#fff;border-radius:2px}
+
+.findings{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:10px}
+.findings li{display:grid;grid-template-columns:12px 1fr;gap:10px;align-items:start}
+.findings .dot{width:10px;height:10px;border-radius:50%;margin-top:7px}
+.findings .high .dot{background:var(--red)} .findings .med .dot{background:var(--amber)}
+.findings .low .dot{background:#8a9aa6} .findings .good .dot{background:var(--green)} .findings .info .dot{background:transparent;border:2px solid #8a9aa6}
+.findings strong{display:block;font-size:15px}
+.findings span{color:var(--muted);font-size:14px}
+.findings code{font:13px var(--mono);background:#eef2f5;padding:1px 4px;border-radius:3px;color:var(--ink);word-break:break-all}
+.todo{margin:16px 0 0;padding:12px 14px;border-left:3px solid var(--red);background:#fff;font-size:14px}
+.todo b{display:block;margin-bottom:2px}
+
+.cues{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.cues h2{font-size:18px;margin:0 0 4px}
+.cues p{margin:0 0 10px;color:var(--muted);font-size:14px}
+.cue{display:inline-block;margin:0 6px 6px 0;padding:3px 10px;border-radius:999px;font-size:13px;background:var(--amber-bg);color:var(--amber);font-weight:600}
+.cuegrp{margin-top:6px;font-size:14px}
+.cuegrp b{display:block;margin-bottom:4px}
+
+.empty{color:var(--muted);font-size:15px;padding:6px 2px}
+
+.how{margin-top:40px;border-top:1px solid var(--line);padding-top:22px}
+.how h2{font-size:18px;margin:0 0 8px}
+.how p{margin:0 0 10px;color:var(--ink);max-width:66ch}
+.how .ex{font:15px var(--mono);background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:10px 12px;overflow-x:auto;white-space:nowrap}
+.how .ex .r{background:var(--real-bg);color:var(--real);font-weight:700;padding:0 3px;border-radius:3px}
+.how .ex .m{color:var(--muted)}
+footer{margin-top:30px;font-size:13px;color:var(--muted)}
+@media (max-width:560px){header h1{font-size:28px}.dissect{font-size:15px}.dest b{font-size:19px}.privacy{margin-left:0}}
+@media (prefers-reduced-motion:no-preference){.card,.cues{animation:in .25s ease-out both}@keyframes in{from{opacity:0;transform:translateY(4px)}}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1><span class="lens" aria-hidden="true"></span>Phishing Avcısı</h1>
+  <p>Şüpheli bir linki ya da gelen SMS'in, e-postanın tamamını yapıştır. Linkin gerçekte hangi siteye gittiğini ve hangi hileleri kullandığını göstereyim.</p>
+</header>
+
+<section class="input">
+  <label for="q">Link veya mesaj</label>
+  <textarea id="q" spellcheck="false" placeholder="Örn: PTT: Kargonuz adres eksikliği nedeniyle teslim edilemedi. Bilgilerinizi güncelleyin: http://ptt-kargo-teslimat.xyz/tr"></textarea>
+  <div class="row">
+    <button id="go" type="button">İncele</button>
+    <button id="clear" type="button" class="ghost">Temizle</button>
+    <span class="privacy">Hiçbir şey internete gönderilmez, link açılmaz.</span>
+  </div>
+  <div class="examples">Örnek dene:
+    <button class="chip" type="button" data-ex="PTT: Gonderiniz adres eksikligi nedeniyle teslim edilemedi. 24 saat icinde guncellemezseniz iade edilecektir: http://ptt-kargo-teslimat.xyz/tr">Sahte kargo SMS'i</button>
+    <button class="chip" type="button" data-ex="https://paypal.com.hesap-dogrulama.top/signin">Marka alt alanda</button>
+    <button class="chip" type="button" data-ex="https://xn--pple-43d.com/icloud/login">Taklit harf</button>
+    <button class="chip" type="button" data-ex="https://www.google.com@185.62.190.7/giris">@ hilesi</button>
+    <button class="chip" type="button" data-ex="https://garantibbva.com.tr-mobil-giris.com/">Sahte uzantı</button>
+    <button class="chip" type="button" data-ex="https://steamcommunlty.com/tradeoffer/new/?partner=1">Harf oyunu</button>
+    <button class="chip" type="button" data-ex="https://www.ziraatbank.com.tr/tr/bireysel">Gerçek banka adresi</button>
+  </div>
+</section>
+
+<div id="results" aria-live="polite"></div>
+
+<section class="how">
+  <h2>Bir linkte asıl site nerede yazar?</h2>
+  <p>Adresin başındaki <code>https://</code> ile ilk <code>/</code> işareti arasına bak. Bu kısmın <b>en sonundaki</b> iki parça (Türkiye'deki sitelerde çoğu zaman üç parça, örneğin <code>.com.tr</code>) asıl sitedir. Ondan önce yazan her şeyi sitenin sahibi istediği gibi yazabilir.</p>
+  <div class="ex"><span class="m">https://</span><span class="m">paypal.com.guvenli-giris.</span><span class="r">xyz-odeme.com</span><span class="m">/paypal.com/login</span></div>
+  <p style="margin-top:10px">Bu linkte PayPal iki kez geçiyor ama gidilen site <b>xyz-odeme.com</b>. Bankalar ve kurumlar SMS'le link gönderip şifre, kart bilgisi ya da doğrulama kodu istemez. Emin değilsen linke tıklama; kurumun uygulamasını aç ya da adresi kendin yaz.</p>
+</section>
+
+<footer>Bu araç sadece adresin yazılışına bakar, siteyi açmaz. Temiz görünen bir link de zararlı olabilir; kesin bir güvenlik kararı değildir.</footer>
+</div>
+
+<script>
+"use strict";
+/* ---------- veri ---------- */
+const BRANDS = [
+  // [görünen ad, resmi alan adları, adreste aranacak kelimeler, yaygın kelime mi]
+  ["Ziraat Bankası", ["ziraatbank.com.tr","ziraat.com.tr"], ["ziraat"]],
+  ["Garanti BBVA", ["garantibbva.com.tr","garanti.com.tr"], ["garanti"]],
+  ["Akbank", ["akbank.com","akbank.com.tr"], ["akbank"]],
+  ["İş Bankası", ["isbank.com.tr"], ["isbank","isbankasi"]],
+  ["Yapı Kredi", ["yapikredi.com.tr"], ["yapikredi"]],
+  ["Halkbank", ["halkbank.com.tr"], ["halkbank"]],
+  ["VakıfBank", ["vakifbank.com.tr"], ["vakifbank"]],
+  ["QNB", ["qnb.com.tr","qnbfinansbank.com","qnbfinansbank.com.tr"], ["qnb","finansbank"]],
+  ["DenizBank", ["denizbank.com","denizbank.com.tr"], ["denizbank"]],
+  ["Kuveyt Türk", ["kuveytturk.com.tr"], ["kuveytturk"]],
+  ["Enpara", ["enpara.com"], ["enpara"]],
+  ["Papara", ["papara.com"], ["papara"]],
+  ["e-Devlet", ["turkiye.gov.tr"], ["edevlet","turkiyegov"]],
+  ["PTT", ["ptt.gov.tr"], ["ptt"]],
+  ["Gelir İdaresi", ["gib.gov.tr"], ["gelirdaresi","gelirdairesi"]],
+  ["Trendyol", ["trendyol.com"], ["trendyol"]],
+  ["Hepsiburada", ["hepsiburada.com"], ["hepsiburada"]],
+  ["sahibinden", ["sahibinden.com"], ["sahibinden"]],
+  ["Yemeksepeti", ["yemeksepeti.com"], ["yemeksepeti"]],
+  ["Getir", ["getir.com"], ["getir"], true],
+  ["Turkcell", ["turkcell.com.tr"], ["turkcell"]],
+  ["Vodafone", ["vodafone.com.tr","vodafone.com"], ["vodafone"]],
+  ["Türk Telekom", ["turktelekom.com.tr"], ["turktelekom"]],
+  ["Aras Kargo", ["araskargo.com.tr"], ["araskargo"]],
+  ["Yurtiçi Kargo", ["yurticikargo.com"], ["yurticikargo"]],
+  ["MNG Kargo", ["mngkargo.com.tr"], ["mngkargo"]],
+  ["Türk Hava Yolları", ["turkishairlines.com","thy.com"], ["turkishairlines"]],
+  ["Google", ["google.com","google.com.tr","gmail.com","youtube.com","goo.gl","g.co"], ["google","gmail","youtube"]],
+  ["Apple", ["apple.com","icloud.com"], ["apple","icloud","appleid"], true],
+  ["Microsoft", ["microsoft.com","live.com","outlook.com","office.com","microsoftonline.com","office365.com","xbox.com"], ["microsoft","outlook","office365","hotmail"]],
+  ["Instagram", ["instagram.com"], ["instagram"]],
+  ["Facebook", ["facebook.com","fb.com","meta.com"], ["facebook"]],
+  ["WhatsApp", ["whatsapp.com","wa.me"], ["whatsapp"]],
+  ["PayPal", ["paypal.com"], ["paypal"]],
+  ["Netflix", ["netflix.com"], ["netflix"]],
+  ["Amazon", ["amazon.com","amazon.com.tr"], ["amazon"], true],
+  ["Spotify", ["spotify.com"], ["spotify"]],
+  ["X (Twitter)", ["x.com","twitter.com","t.co"], ["twitter"]],
+  ["Steam", ["steampowered.com","steamcommunity.com"], ["steamcommunity","steampowered","steam"], true],
+  ["Discord", ["discord.com","discord.gg","discordapp.com"], ["discord"]],
+  ["Epic Games", ["epicgames.com"], ["epicgames"]],
+  ["Riot Games", ["riotgames.com","leagueoflegends.com"], ["riotgames"]],
+  ["Binance", ["binance.com","binance.tr"], ["binance"]],
+  ["BtcTurk", ["btcturk.com"], ["btcturk"]],
+  ["Paribu", ["paribu.com"], ["paribu"]],
+].map(([name, domains, words, common]) => ({name, domains, words, common: !!common,
+   slds: domains.map(d => d.split(".")[0]).filter(s => s.length >= 5)}));
+
+const MULTI_SUFFIX = new Set(("com.tr net.tr org.tr gov.tr edu.tr k12.tr av.tr bel.tr gen.tr web.tr biz.tr info.tr tv.tr pol.tr tsk.tr dr.tr " +
+  "co.uk org.uk ac.uk gov.uk me.uk com.au net.au org.au co.jp ne.jp com.br net.br co.in co.nz com.cn com.mx co.za com.ar com.ru com.ua com.de " +
+  "com.es com.pl co.il co.kr com.sg com.hk com.tw com.my").split(" "));
+const FREE_HOSTS = {"github.io":"GitHub Pages","netlify.app":"Netlify","vercel.app":"Vercel","pages.dev":"Cloudflare Pages","workers.dev":"Cloudflare Workers",
+  "web.app":"Firebase","firebaseapp.com":"Firebase","blogspot.com":"Blogger","wixsite.com":"Wix","weebly.com":"Weebly","000webhostapp.com":"000webhost",
+  "glitch.me":"Glitch","herokuapp.com":"Heroku","onrender.com":"Render","azurewebsites.net":"Azure","ngrok-free.app":"ngrok","ngrok.io":"ngrok",
+  "ngrok.app":"ngrok","repl.co":"Replit","replit.app":"Replit","webflow.io":"Webflow","framer.app":"Framer","square.site":"Square","mystrikingly.com":"Strikingly",
+  "godaddysites.com":"GoDaddy","r2.dev":"Cloudflare R2","appspot.com":"Google App Engine","translate.goog":"Google Çeviri"};
+const SHORTENERS = new Set("bit.ly tinyurl.com cutt.ly shorturl.at is.gd v.gd ow.ly rebrand.ly s.id t.ly rb.gy tiny.cc buff.ly bit.do lnkd.in shorturl.asia qrco.de urlkisa.com kisa.link y2u.be t.me".split(" "));
+const RISKY_TLDS = new Set("zip mov xyz top click country gq tk ml cf ga cyou icu rest monster sbs cfd lol quest buzz fit work bond win loan men date review kim party support help cam bar casa skin hair beauty mom".split(" "));
+const KNOWN_TLDS_FOR_FAKE = ["com.tr","gov.tr","com","net","org","tr"];
+const WORDS = ["login","signin","sign-in","logon","verify","verification","secure","security","account","update","confirm","wallet","unlock","recover",
+  "giris","oturum","dogrula","dogrulama","onay","guvenlik","hesap","sifre","odeme","iade","kargo","teslimat","gumruk","ceza","hgs","ogs",
+  "bonus","hediye","odul","kampanya","cekilis","borc","aidat","basvuru","edevlet","destek","musteri"];
+const CONFUSABLE = {"а":"a","е":"e","о":"o","р":"p","с":"c","у":"y","х":"x","і":"i","ї":"i","ј":"j","ѕ":"s","ԁ":"d","һ":"h","ӏ":"l","ԛ":"q","ԝ":"w","ɡ":"g","ս":"u","ո":"n",
+  "ν":"v","ο":"o","α":"a","ρ":"p","ι":"i","κ":"k","τ":"t","υ":"u","ϲ":"c","ε":"e","η":"n",
+  "ı":"i","ş":"s","ğ":"g","ü":"u","ö":"o","ç":"c","é":"e","á":"a","í":"i","ó":"o","ú":"u","à":"a","è":"e","ì":"i","ò":"o","ù":"u","â":"a","ê":"e","î":"i","ô":"o","û":"u",
+  "ä":"a","ë":"e","ï":"i","ñ":"n","ł":"l","ȷ":"j","ṃ":"m","ṅ":"n","ẹ":"e","ọ":"o","ạ":"a","ḳ":"k","ŀ":"l"};
+const SCRIPT_NAME = c => /[Ѐ-ӿԀ-ԯ]/.test(c) ? "Kiril" : /[Ͱ-Ͽ]/.test(c) ? "Yunan" : /[԰-֏]/.test(c) ? "Ermeni" : null;
+
+/* ---------- yardımcılar ---------- */
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function punyDecode(input){
+  const base=36,tMin=1,tMax=26,skew=38,damp=700;
+  const adapt=(delta,num,first)=>{delta=first?Math.floor(delta/damp):delta>>1;delta+=Math.floor(delta/num);let k=0;
+    while(delta>((base-tMin)*tMax)>>1){delta=Math.floor(delta/(base-tMin));k+=base;}return k+Math.floor((base-tMin+1)*delta/(delta+skew));};
+  const out=[];let i=0,n=128,bias=72;let b=input.lastIndexOf("-");if(b<0)b=0;
+  for(let j=0;j<b;j++)out.push(input.charCodeAt(j));
+  for(let idx=b>0?b+1:0;idx<input.length;){
+    const oldi=i;let w=1;
+    for(let k=base;;k+=base){
+      if(idx>=input.length)throw new Error("bad");
+      const c=input.charCodeAt(idx++);
+      const d=c>=48&&c<58?c-22:c>=65&&c<91?c-65:c>=97&&c<123?c-97:base;
+      if(d>=base)throw new Error("bad");
+      i+=d*w;const t=k<=bias?tMin:(k>=bias+tMax?tMax:k-bias);
+      if(d<t)break;w*=base-t;
+    }
+    const len=out.length+1;bias=adapt(i-oldi,len,oldi===0);n+=Math.floor(i/len);i%=len;out.splice(i++,0,n);
+  }
+  return String.fromCodePoint(...out);
+}
+const decodeLabel = l => { if(!l.startsWith("xn--")) return l; try { return punyDecode(l.slice(4)); } catch { return l; } };
+const decodeHost = h => h.split(".").map(decodeLabel).join(".");
+
+function skeleton(s){
+  let o=""; for(const ch of s.toLowerCase()) o += CONFUSABLE[ch] ?? ch; return o;
+}
+function leetVariants(s){
+  const base = s.replace(/rn/g,"m").replace(/vv/g,"w");
+  const swap = (x, one) => x.replace(/0/g,"o").replace(/1/g,one).replace(/3/g,"e").replace(/4/g,"a").replace(/5/g,"s").replace(/7/g,"t").replace(/8/g,"b").replace(/\$/g,"s").replace(/@/g,"a");
+  return [...new Set([s, swap(s,"l"), swap(s,"i"), base, swap(base,"l"), swap(base,"i")])];
+}
+function dist(a,b){ // Damerau-Levenshtein (optimal string alignment)
+  const m=a.length,n=b.length; if(Math.abs(m-n)>2) return 9;
+  const d=Array.from({length:m+1},(_,i)=>{const r=new Array(n+1).fill(0);r[0]=i;return r;});
+  for(let j=0;j<=n;j++)d[0][j]=j;
+  for(let i=1;i<=m;i++)for(let j=1;j<=n;j++){
+    const c=a[i-1]===b[j-1]?0:1;
+    d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+c);
+    if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1])d[i][j]=Math.min(d[i][j],d[i-2][j-2]+1);
+  }
+  return d[m][n];
+}
+function splitHost(host){ // ascii host -> {sub, reg, suffix, free}
+  const labels = host.split(".").filter(Boolean);
+  for (const fh of Object.keys(FREE_HOSTS)) {
+    if (host === fh) return {sub:"", reg:host, suffix:fh, free:null};
+    if (host.endsWith("."+fh)) {
+      const rest = host.slice(0, -fh.length-1).split(".");
+      const regLabel = rest.pop();
+      return {sub: rest.join("."), reg: regLabel+"."+fh, suffix: fh, free: FREE_HOSTS[fh]};
+    }
+  }
+  let sfxLen = 1;
+  if (labels.length >= 3 && MULTI_SUFFIX.has(labels.slice(-2).join("."))) sfxLen = 2;
+  if (labels.length <= sfxLen) return {sub:"", reg:host, suffix:labels.slice(-sfxLen).join("."), free:null};
+  const reg = labels.slice(-(sfxLen+1)).join(".");
+  return {sub: labels.slice(0, -(sfxLen+1)).join("."), reg, suffix: labels.slice(-sfxLen).join("."), free:null};
+}
+const officialBrand = asciiHost => BRANDS.find(b => b.domains.some(d => asciiHost === d || asciiHost.endsWith("."+d)));
+
+/* ---------- link çıkarma ---------- */
+function refang(t){
+  return t.replace(/hxxp/gi,"http").replace(/\[\.\]|\(\.\)|\{\.\}|\[dot\]/gi,".").replace(/\[:\]/g,":").replace(/\[\/\]/g,"/");
+}
+function extractLinks(text){
+  const t = refang(text);
+  const found = [];
+  const re = /\b(?:(?:https?|ftp):\/\/|www\.)[^\s<>"'`]+|\b(?:data|javascript):[^\s<>"'`]+|\b(?:[a-z0-9¡-￿](?:[a-z0-9¡-￿-]{0,61}[a-z0-9¡-￿])?\.)+(?:[a-z]{2,24}|xn--[a-z0-9-]+)(?::\d{2,5})?(?:\/[^\s<>"'`]*)?/giu;
+  let m;
+  while ((m = re.exec(t))) {
+    let u = m[0].replace(/[),.;:!?»”’\]]+$/,"");
+    // "saat 10.30" gibi şeyleri ve dosya adlarını ele
+    if (!/^(?:https?|ftp|data|javascript):|^www\./i.test(u)) {
+      const hostPart = u.split(/[\/:]/)[0];
+      const tld = hostPart.split(".").pop().toLowerCase();
+      if (/^\d+$/.test(tld)) continue;
+      if (/^(jpg|jpeg|png|gif|pdf|doc|docx|xls|xlsx|txt|exe|zip|rar|mp3|mp4|js|py|html)$/i.test(tld) && !u.includes("/")) continue;
+      if (hostPart.split(".").every(p => /^\d+$/.test(p)) && hostPart.split(".").length !== 4) continue;
+    }
+    found.push(u);
+  }
+  return [...new Set(found)];
+}
+
+/* ---------- analiz ---------- */
+function analyze(raw){
+  const F = []; // {lvl, title, text}
+  const add = (lvl, title, text) => F.push({lvl, title, text});
+  let s = raw.trim();
+  const schemeM = s.match(/^([a-z][a-z0-9+.-]*):/i);
+  const scheme = schemeM ? schemeM[1].toLowerCase() : "";
+  if (scheme === "data" || scheme === "javascript" || scheme === "file" || scheme === "vbscript") {
+    add("high", "Bu bir web adresi değil, kod çalıştırıyor", `<code>${esc(scheme)}:</code> ile başlayan bağlantılar bir siteye gitmez; tıklanınca doğrudan tarayıcıda kod ya da gizli bir sayfa açar. Gerçek kurumlar böyle link göndermez.`);
+    return {raw, findings:F, score:100, host:null};
+  }
+  if (!scheme || !/^(https?|ftp)$/.test(scheme)) s = "http://" + s.replace(/^\/\//,"");
+  let url;
+  try { url = new URL(s); } catch { return {raw, error:"Bu bir adres gibi görünmüyor."}; }
+
+  // ham host (URL API ondalık IP'leri normale çeviriyor; orijinali kontrol için)
+  const rawAuth = (s.match(/^[a-z]+:\/\/([^\/?#]*)/i) || [,""])[1];
+  const rawHost = rawAuth.replace(/^.*@/,"").replace(/:\d+$/,"").replace(/^\[|\]$/g,"");
+
+  const asciiHost = url.hostname.replace(/\.$/,"").toLowerCase();
+  const uniHost = decodeHost(asciiHost);
+  const isIPv4 = /^\d{1,3}(\.\d{1,3}){3}$/.test(asciiHost);
+  const isIPv6 = asciiHost.startsWith("[");
+  const parts = (isIPv4 || isIPv6) ? {sub:"", reg:asciiHost, suffix:"", free:null} : splitHost(asciiHost);
+  const uniReg = decodeHost(parts.reg), uniSub = decodeHost(parts.sub);
+  const official = (isIPv4||isIPv6) ? null : officialBrand(asciiHost);
+  let score = 0;
+  const W = {high:45, med:16, low:6, info:0, good:0};
+  const push = (lvl, title, text) => { add(lvl, title, text); score += W[lvl]; };
+
+  // 1) @ hilesi
+  if (url.username || url.password) {
+    const fake = decodeURIComponent(url.username + (url.password ? ":" + url.password : ""));
+    push("high", "@ işaretinden önceki kısım süs", `Tarayıcı <code>@</code> işaretinden önce yazanı yok sayar. <code>${esc(fake)}</code> yazısı seni kandırmak için orada; gerçekte <code>${esc(uniHost)}</code> adresine gidiyorsun.`);
+  }
+  // 2) IP adresi
+  if (isIPv4 || isIPv6) {
+    const obf = rawHost && !/^\d{1,3}(\.\d{1,3}){3}$/.test(rawHost) && !rawHost.startsWith("[") && rawHost.toLowerCase() !== asciiHost;
+    if (obf) push("high", "Gizlenmiş IP adresi", `Adres <code>${esc(rawHost)}</code> şeklinde yazılmış ama aslında <code>${esc(asciiHost)}</code> IP adresi. Bu yazım bilerek okunmaz hale getirilmiş.`);
+    else push("high", "Site adı yok, çıplak IP adresi", `Link bir site adı yerine <code>${esc(asciiHost)}</code> gibi bir sayı dizisine gidiyor. Bankalar ve bilinen siteler böyle adres kullanmaz.`);
+  }
+  // 3) Punycode / taklit harfler
+  let idnBrand = false;
+  if (uniHost !== asciiHost) {
+    const scripts = new Set(), susChars = [];
+    for (const ch of uniHost) { const sc = SCRIPT_NAME(ch); if (sc) { scripts.add(sc); susChars.push(ch); } }
+    const hasLatin = /[a-z]/.test(uniHost);
+    const skel = skeleton(uniReg.split(".")[0]);
+    const lookalike = BRANDS.find(b => b.slds.includes(skel) || b.words.some(w => w.length >= 5 && skeleton(uniReg).replace(/[.-]/g,"").includes(w)));
+    if (lookalike) idnBrand = true;
+    if (scripts.size) {
+      const lst = [...new Set(susChars)].map(c => `<code>${esc(c)}</code>`).join(" ");
+      push("high", `Başka alfabeden harf: ${[...scripts].join(", ")}`, `Adres ${hasLatin ? "Latin harflerle karışık " : ""}${[...scripts].join("/")} harfi içeriyor (${lst}). Ekranda normal harf gibi görünürler ama farklı bir siteye giderler. Tarayıcının gördüğü gerçek ad: <code>${esc(asciiHost)}</code>.` + (lookalike ? ` Bu yazım <b>${esc(lookalike.name)}</b> adresini taklit ediyor.` : ""));
+    } else if (lookalike && !official) {
+      push("high", `${lookalike.name} adresi Türkçe/aksanlı harfle taklit edilmiş`, `<code>${esc(uniReg)}</code> ilk bakışta <code>${esc(lookalike.domains[0])}</code> gibi okunuyor ama aksanlı harf yüzünden tamamen başka bir site. Gerçek ad: <code>${esc(parts.reg)}</code>.`);
+    } else {
+      push("med", "Özel karakterli alan adı", `Adres İngilizce dışı harf içeriyor (<code>${esc(uniHost)}</code>, gerçek adı <code>${esc(asciiHost)}</code>). Bu tek başına kötü değil ama bankalar ve büyük kurumlar böyle adres kullanmaz.`);
+    }
+  }
+
+  // 4) marka taklidi
+  const flatHost = asciiHost.replace(/[.-]/g,"");
+  const flatUni = skeleton(uniHost).replace(/[.-]/g,"");
+  let brandHit = null, brandHow = "";
+  if (!official && !isIPv4 && !isIPv6) {
+    // yazım hatası taklidi
+    if (!idnBrand) {
+      const sldRaw = parts.reg.split(".")[0];
+      const cands = [...new Set([...leetVariants(sldRaw), skeleton(uniReg.split(".")[0])])];
+      let best = null;
+      for (const b of BRANDS) for (const t of b.slds) for (const c of cands) {
+        if (c === t && c !== sldRaw) { best = {b, t, d:0}; break; }
+        const d = dist(c, t);
+        const lim = t.length >= 8 ? 2 : 1;
+        if (d > 0 && d <= lim && (!best || d < best.d)) best = {b, t, d};
+      }
+      if (best) {
+        brandHit = best.b;
+        push("high", `${best.b.name} adresine çok benziyor`, `<code>${esc(uniReg)}</code> ile <code>${esc(best.b.domains.find(x=>x.startsWith(best.t)) || best.b.domains[0])}</code> arasında sadece bir iki harf fark var. Bu, aceleyle okuyanı yakalamak için yapılan bir harf oyunu.`);
+      }
+    }
+    if (!brandHit && !idnBrand) {
+    outer: for (const b of BRANDS) for (const w of b.words) {
+      if (w.length < 3) continue;
+      if (flatHost.includes(w)) { brandHit = b; brandHow = "plain"; break outer; }
+      if (leetVariants(flatHost).some(v => v.includes(w)) || flatUni.includes(w)) { brandHit = b; brandHow = "leet"; break outer; }
+    }
+    // ptt gibi kısa kelimeler yalnızca ayrı parça olarak geçerse sayılsın
+    if (brandHit && brandHit.words.every(w => w.length <= 4) ) {
+      const toks = asciiHost.split(/[.-]/);
+      if (!brandHit.words.some(w => toks.includes(w))) brandHit = null;
+    }
+    if (brandHit && brandHow) {
+      const domStr = brandHit.domains.find(d => asciiHost.startsWith(d + ".") || asciiHost.includes("." + d + ".") || asciiHost.startsWith(d + "-") || asciiHost.includes(d+"-"));
+      const lvl = brandHit.common && brandHow === "plain" ? "med" : "high";
+      if (domStr) {
+        push("high", `${brandHit.name} adresiyle başlıyor gibi, ama değil`, `Adreste <code>${esc(domStr)}</code> yazıyor; asıl site ise en sondaki <code>${esc(uniReg)}</code>. Dolandırıcılar gerçek adresi başa koyup asıl siteyi sona saklar.`);
+      } else if (brandHow === "leet") {
+        push("high", `${brandHit.name} adı harf oyunuyla yazılmış`, `Adreste ${esc(brandHit.name)} adı rakam ya da benzer harflerle yazılmış (<code>${esc(uniHost)}</code>). ${esc(brandHit.name)} için bilinen resmi adres: <code>${esc(brandHit.domains[0])}</code>.`);
+      } else {
+        push(lvl, `Adreste ${brandHit.name} geçiyor ama bu resmi ${brandHit.name} sitesi değil`, `Asıl site <code>${esc(uniReg)}</code>. ${esc(brandHit.name)} için bilinen resmi adres <code>${esc(brandHit.domains.join(", "))}</code>.` + (lvl === "med" ? " (Bu kelime başka sitelerde de geçebilir; yine de dikkat.)" : ""));
+      }
+    }
+    }
+  }
+  if (official) {
+    add("good", `Resmi ${official.name} adresi`, `<code>${esc(uniReg)}</code>, ${esc(official.name)} için bilinen resmi alan adı.`);
+  }
+
+  // 5) sahte uzantı (paypal.com-guvenlik.net, ...com.tr-giris.com)
+  if (!official && !isIPv4 && !isIPv6) {
+    const fakeTld = KNOWN_TLDS_FOR_FAKE.find(t => new RegExp("\\." + t.replace(".","\\.") + "-").test(asciiHost));
+    if (fakeTld && !F.some(f => f.title.includes("başlıyor gibi")))
+      push("med", "Sahte uzantı", `Adreste <code>.${esc(fakeTld)}-</code> geçiyor. Site adı orada bitmiyor; tire ile devam edip <code>${esc(uniReg)}</code> olarak bitiyor.`);
+  }
+
+  // 6) kısaltma
+  if (SHORTENERS.has(parts.reg) || SHORTENERS.has(asciiHost)) {
+    push("med", "Kısaltılmış link: gerçek adres gizli", `<code>${esc(asciiHost)}</code> bir link kısaltma servisi. Tıklayınca seni başka bir adrese yönlendirir ve o adresi buradan göremem. Beklemediğin bir mesajdan geldiyse açma.`);
+  }
+  // 7) ücretsiz barındırma
+  if (parts.free) {
+    push("med", `Herkesin site açabildiği bir platform: ${parts.free}`, `<code>${esc(uniReg)}</code> adresini kimse kontrol etmeden ücretsiz açabilir. Bir banka ya da kurum giriş sayfasını burada tutmaz.`);
+  }
+  if (/^(sites|docs|forms)\.google\.com$/.test(asciiHost) || asciiHost === "forms.gle" || /^forms\.(office|microsoft)\.com$/.test(asciiHost)) {
+    push("med", "Herkesin oluşturabildiği form ya da sayfa", `Adres gerçekten Google/Microsoft'a ait ama bu sayfaları herkes açabilir. Böyle bir formda şifre, kart bilgisi ya da kod isteniyorsa oltalamadır.`);
+  }
+  // 8) riskli uzantı
+  const tld = asciiHost.split(".").pop();
+  if (!official && RISKY_TLDS.has(tld)) {
+    push("med", `.${tld} uzantısı`, `<code>.${esc(tld)}</code> uzantılı adresler ucuz ya da bedava alındığı için oltalamada çok kullanılır. Tanıdığın bir kurumun böyle bir adresi olması pek olası değil.`);
+  }
+  // 9) şifresiz bağlantı
+  if (url.protocol === "http:" && !SHORTENERS.has(parts.reg)) {
+    push("low", "Şifresiz bağlantı (http)", `Bu sayfaya yazdıkların şifrelenmeden gönderilir. Giriş ya da ödeme isteyen bir sayfanın <code>http://</code> ile başlaması kötü bir işaret.`);
+  }
+  // 10) port
+  if (url.port && !["80","443"].includes(url.port)) {
+    push("med", `Alışılmadık kapı numarası (:${url.port})`, `Normal siteler adreste <code>:${esc(url.port)}</code> gibi bir numara kullanmaz. Genelde geçici kurulmuş bir sunucuya işaret eder.`);
+  }
+  // 11) alt alan sayısı ve uzunluk
+  const subCount = parts.sub ? parts.sub.split(".").length : 0;
+  if (subCount >= 3) push("med", "Çok fazla alt alan", `Asıl siteden önce ${subCount} parça var (<code>${esc(uniSub)}</code>). Uzun ön ek, asıl siteyi gözden kaçırtmak için kullanılır.`);
+  else if (asciiHost.length > 45) push("low", "Çok uzun site adı", `Site adı ${asciiHost.length} karakter. Uzun adresler okumayı zorlaştırır, asıl site kısmını gözden kaçırtır.`);
+  const regHy = (uniReg.split(".")[0].match(/-/g) || []).length;
+  if (regHy >= 2) push("low", "Tirelerle uzatılmış ad", `<code>${esc(uniReg)}</code> birkaç kelimenin tireyle birleştirilmesinden oluşuyor (ör. <i>marka-giris-dogrulama</i>). Bu kalıp sahte sitelerde çok görülür.`);
+
+  // 12) tetikleyici kelimeler
+  const hostWords = WORDS.filter(w => asciiHost.includes(w));
+  const pathText = decodeURIComponentSafe(url.pathname + url.search).toLowerCase();
+  const pathWords = WORDS.filter(w => !hostWords.includes(w) && pathText.includes(w));
+  if (hostWords.length && !official) push("med", "Site adında güven ya da aciliyet kelimesi", `Site adında ${hostWords.slice(0,4).map(w=>`<code>${esc(w)}</code>`).join(", ")} geçiyor. Gerçek kurumlar site adına “giriş”, “doğrulama”, “güvenlik” gibi kelimeler eklemez.`);
+  if (pathWords.length && !official && score > 0) add("low", "Sayfa yolunda giriş/doğrulama kelimesi", `Yolda ${pathWords.slice(0,4).map(w=>`<code>${esc(w)}</code>`).join(", ")} geçiyor; bu sayfa senden bilgi isteyebilir.`);
+
+  // 13) markanın yolda geçmesi
+  if (!official && !brandHit) {
+    const pb = BRANDS.find(b => b.domains.some(d => pathText.includes(d)) || b.words.some(w => w.length >= 5 && !b.common && pathText.includes(w)));
+    if (pb) push("med", `${pb.name} adı sadece yolda geçiyor`, `Linkin sonunda ${esc(pb.name)} yazması bir şey ifade etmez; o kısmı site sahibi istediği gibi yazar. Gittiğin site <code>${esc(uniReg)}</code>.`);
+  }
+  // 14) içinde başka adres (yönlendirme)
+  const nested = [];
+  for (const [k, v] of url.searchParams) {
+    const val = v.trim();
+    if (/^(https?:\/\/|www\.|\/\/)/i.test(val)) nested.push(val.replace(/^\/\//,"https://"));
+  }
+  if (nested.length) {
+    let nh = ""; try { nh = new URL(/^www\./i.test(nested[0]) ? "https://"+nested[0] : nested[0]).hostname; } catch {}
+    push("med", "İçinde başka bir adres var (yönlendirme)", `Link seni önce <code>${esc(uniReg)}</code> sitesine, oradan da <code>${esc(decodeHost(nh) || nested[0])}</code> adresine gönderiyor olabilir. Dolandırıcılar güvenilir bir sitenin yönlendirmesini arkasına saklanmak için kullanır.`);
+  }
+  // 15) yoğun kodlama
+  const pct = (url.pathname + url.search).match(/%[0-9a-f]{2}/gi) || [];
+  if (pct.length >= 8) push("low", "Gizlenmiş karakterler", `Adreste ${pct.length} tane <code>%xx</code> kodu var. Bu, gerçek içeriği okunmaz yapmak için kullanılabilir.`);
+
+  if (url.protocol === "https:" && score > 0) add("info", "Kilit simgesi (https) güvenli demek değil", "https sadece bağlantının şifreli olduğunu gösterir. Sahte siteler de birkaç dakikada ücretsiz kilit alabiliyor.");
+
+  return {raw, url, findings:F, score, asciiHost, uniHost, parts, uniReg, uniSub, official, nested,
+          isIP: isIPv4||isIPv6};
+}
+function decodeURIComponentSafe(s){ try { return decodeURIComponent(s); } catch { return s; } }
+
+/* ---------- mesaj ipuçları ---------- */
+const CUES = [
+  ["Acele ettiriyor", ["acil","hemen","son gün","son gun","24 saat","48 saat","bugün içinde","bugun icinde","süre doluyor","sure doluyor","son uyarı","son uyari","derhal"]],
+  ["Korkutuyor", ["askıya","askiya","bloke","kapatılacak","kapatilacak","iptal edilecek","dondurul","icra","yasal işlem","yasal islem","ceza","borcunuz","haciz","engellen"]],
+  ["Ödül ya da para vaat ediyor", ["kazandınız","kazandiniz","ödül","odul","hediye","bonus","iade","çekiliş","cekilis","ücretsiz","ucretsiz","puan","kampanya"]],
+  ["Kargo/gümrük bahanesi", ["teslim edilemedi","adres eksik","adres bilgi","gümrük","gumruk","kargonuz","gönderiniz","gonderiniz","paketiniz"]],
+  ["Bilgi istiyor", ["şifre","sifre","doğrulama kodu","dogrulama kodu","onay kodu","kart bilgi","kimlik bilgi","tc kimlik","cvv","son kullanma","bilgilerinizi güncelle","bilgilerinizi guncelle","giriş yap","giris yap"]],
+];
+function messageCues(text){
+  const low = text.toLocaleLowerCase("tr");
+  const out = [];
+  for (const [label, words] of CUES) {
+    const hits = [...new Set(words.filter(w => low.includes(w)))];
+    if (hits.length) out.push([label, hits]);
+  }
+  return out;
+}
+
+/* ---------- çizim ---------- */
+function markSus(text){
+  let o=""; for (const ch of text) { const sc = SCRIPT_NAME(ch); o += sc ? `<span class="sus" title="${sc} harfi">${esc(ch)}</span>` : esc(ch); } return o;
+}
+function verdictOf(r){
+  const highs = r.findings.filter(f=>f.lvl==="high").length;
+  if (r.score >= 45 || highs) return {cls:"v-red", icon:"!", title:"Büyük ihtimalle oltalama", sub:"Bu linke tıklama, açtıysan hiçbir bilgi girme."};
+  if (r.score >= 16) return {cls:"v-amber", icon:"?", title:"Dikkatli ol", sub:"Kesin tuzak değil ama şüpheli işaretler var. Göndereni ve adresi iyi kontrol et."};
+  if (r.official) return {cls:"v-green", icon:"✓", title:`Resmi ${r.official.name} adresi`, sub:"Adres resmi siteye gidiyor. Yine de beklemediğin bir mesajla geldiyse, uygulamadan girmek daha güvenli."};
+  return {cls:"v-green", icon:"✓", title:"Belirgin bir hile görmedim", sub:"Bu, sitenin güvenli olduğu anlamına gelmez; sadece adreste bilinen bir numara yok."};
+}
+function renderCard(r, label){
+  if (r.error) return `<article class="card"><div class="body"><p class="origin">${esc(label)}</p><p><code>${esc(r.raw)}</code>: ${esc(r.error)}</p></div></article>`;
+  const v = verdictOf(r);
+  let dissect = "", dest = "";
+  if (r.url) {
+    const u = r.url, bad = v.cls !== "v-green";
+    const seg = (cls, t, l) => `<div class="seg ${cls}"><span class="t">${t}</span>${l ? `<span class="l">${l}</span>` : ""}</div>`;
+    dissect += seg("scheme", esc(u.protocol + "//"), "");
+    if (u.username || u.password) dissect += seg("user", esc(decodeURIComponentSafe(u.username + (u.password?":"+u.password:"")) + "@"), "süs, yok sayılır");
+    if (r.uniSub) dissect += seg("sub", markSus(r.uniSub) + ".", "alt alan: sahibi istediğini yazar");
+    dissect += seg("reg" + (bad ? " bad" : ""), markSus(r.uniReg), r.isIP ? "gidilen yer (IP)" : "asıl site");
+    if (u.port) dissect += seg("rest", ":" + esc(u.port), "kapı");
+    const rest = decodeURIComponentSafe(u.pathname + u.search + u.hash);
+    if (rest && rest !== "/") dissect += seg("rest", esc(rest.length > 90 ? rest.slice(0, 88) + "…" : rest), "yol: süs olabilir");
+    dest = `<p class="dest">Bu link seni şu siteye götürür:<b class="${bad ? "bad" : "ok"}">${markSus(r.uniReg)}</b></p>`;
+  }
+  const order = {high:0, med:1, low:2, good:3, info:4};
+  const items = [...r.findings].sort((a,b)=>order[a.lvl]-order[b.lvl])
+    .map(f => `<li class="${f.lvl}"><i class="dot" aria-hidden="true"></i><div><strong>${esc(f.title)}</strong><span>${f.text}</span></div></li>`).join("");
+  const none = r.findings.length ? "" : `<li class="info"><i class="dot" aria-hidden="true"></i><div><strong>Adreste bilinen bir numara yok</strong><span>Yine de bu linki kimin, neden gönderdiğini düşün.</span></div></li>`;
+  const todo = v.cls === "v-red" ? `<div class="todo"><b>Tıkladıysan ve bilgi girdiysen</b>Şifreni hemen kurumun gerçek sitesinden ya da uygulamasından değiştir. Kart bilgisi girdiysen bankanı arayıp kartı kapattır. Doğrulama kodu verdiysen bankana bildir.</div>` : "";
+  return `<article class="card"><div class="verdict ${v.cls}"><div class="badge" aria-hidden="true">${v.icon}</div><div><h2>${esc(v.title)}</h2><p>${esc(v.sub)}</p></div></div>
+    <div class="body">${label ? `<p class="origin">${esc(label)}</p>` : ""}${dest}<div class="dissect" aria-label="Adresin parçaları">${dissect}</div><ul class="findings">${items}${none}</ul>${todo}</div></article>`;
+}
+
+function run(){
+  const text = document.getElementById("q").value;
+  const out = document.getElementById("results");
+  if (!text.trim()) { out.innerHTML = ""; return; }
+  let links = extractLinks(text);
+  const html = [];
+  const cues = messageCues(text);
+  const looksLikeMessage = text.replace(/\S+:\/\/\S+/g,"").trim().split(/\s+/).length > 5;
+  if (!links.length) {
+    html.push(`<p class="empty">Metinde bir link bulamadım. Linki olduğu gibi yapıştırmayı dene.</p>`);
+  }
+  const queue = links.map(l => [l, links.length > 1 ? "Mesajdaki link: " + l : (looksLikeMessage ? "Mesajdaki link: " + l : "")]);
+  const seen = new Set();
+  for (let i = 0; i < queue.length && i < 12; i++) {
+    const [l, label] = queue[i];
+    if (seen.has(l)) continue; seen.add(l);
+    const r = analyze(l);
+    html.push(renderCard(r, label));
+    for (const n of (r.nested || [])) if (!seen.has(n)) queue.push([n, "Linkin içinden çıkan adres: " + n]);
+  }
+  if (looksLikeMessage && cues.length) {
+    html.push(`<section class="cues"><h2>Mesajdaki ipuçları</h2><p>Dolandırıcılık mesajları seni düşünmeden hareket etmeye zorlar. Bu mesajda şunları buldum:</p>${
+      cues.map(([label, hits]) => `<div class="cuegrp"><b>${esc(label)}</b>${hits.map(h=>`<span class="cue">${esc(h)}</span>`).join("")}</div>`).join("")
+    }</section>`);
+  }
+  out.innerHTML = html.join("");
+}
+
+document.getElementById("go").addEventListener("click", run);
+document.getElementById("clear").addEventListener("click", () => { const q = document.getElementById("q"); q.value = ""; document.getElementById("results").innerHTML = ""; q.focus(); });
+document.getElementById("q").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) run(); });
+for (const c of document.querySelectorAll(".chip")) c.addEventListener("click", () => { document.getElementById("q").value = c.dataset.ex; run(); });
+if (typeof module !== "undefined") module.exports = {analyze, extractLinks, messageCues, punyDecode, splitHost};
+</script>
+</body>
+</html>
